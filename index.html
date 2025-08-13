@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Tank Arena Multiplayer</title>
+<style>
+  /* Fill screen with the game canvas */
+  html, body {
+    margin: 0;
+    padding: 0;
+    background-color: #222;
+    overflow: hidden;
+    height: 100%;
+  }
+  canvas {
+    display: block;
+    background-color: #111;
+  }
+</style>
+</head>
+<body>
+<canvas id="gameCanvas" width="800" height="600"></canvas>
+
+<script>
+/* ====== CONFIGURATION ====== */
+// CHANGE THIS if your backend URL changes
+const socket = new WebSocket('wss://a29f271f-377e-4cbc-8a66-a545b5068c3b-00-3p61f34jazmfg.spock.replit.dev/');
+
+/* ====== GAME STATE VARIABLES ====== */
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+let playerId = null;       // This client's unique ID (to be set by server)
+let players = {};          // All players' positions
+let arenaSize = 1000;      // Initial arena size
+
+// Player starting position in the middle of arena
+let playerX = arenaSize / 2;
+let playerY = arenaSize / 2;
+
+// Key press state
+const keys = {};
+
+/* ====== NETWORKING ====== */
+
+// Handle connection open
+socket.onopen = () => {
+  console.log("✅ Connected to game server");
+};
+
+// Handle server messages (game state updates)
+socket.onmessage = (event) => {
+  const gameState = JSON.parse(event.data);
+  
+  // Update local state
+  players = gameState.players;
+  arenaSize = gameState.arenaSize;
+
+  // If we don't know our player ID yet, try to guess it
+  if (!playerId) {
+    // Try to find our player ID by matching coords
+    // (Not official — ideally server sends our ID directly)
+    for (const id in players) {
+      if (Math.abs(players[id].x - playerX) < 1 &&
+          Math.abs(players[id].y - playerY) < 1) {
+        playerId = id;
+        break;
+      }
+    }
+  }
+};
+
+// Send our position to server
+function sendPlayerUpdate() {
+  if (socket.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ x: playerX, y: playerY, shooting: false }));
+  }
+}
+
+/* ====== INPUT HANDLING ====== */
+window.addEventListener('keydown', e => keys[e.key] = true);
+window.addEventListener('keyup', e => keys[e.key] = false);
+
+/* ====== GAME LOOP ====== */
+function gameLoop() {
+  const speed = 5;
+
+  // Movement controls (WASD or arrow keys)
+  if (keys['w'] || keys['ArrowUp']) playerY -= speed;
+  if (keys['s'] || keys['ArrowDown']) playerY += speed;
+  if (keys['a'] || keys['ArrowLeft']) playerX -= speed;
+  if (keys['d'] || keys['ArrowRight']) playerX += speed;
+
+  // Clamp within arena
+  playerX = Math.max(0, Math.min(arenaSize, playerX));
+  playerY = Math.max(0, Math.min(arenaSize, playerY));
+
+  // Send update to server
+  sendPlayerUpdate();
+
+  // Draw next frame
+  render();
+
+  requestAnimationFrame(gameLoop);
+}
+
+/* ====== RENDERING ====== */
+function render() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Camera — Center on player's tank
+  const camX = playerX - canvas.width / 2;
+  const camY = playerY - canvas.height / 2;
+
+  // Draw arena border
+  ctx.strokeStyle = 'white';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(-camX, -camY, arenaSize, arenaSize);
+
+  // Draw all tanks
+  for (const id in players) {
+    const p = players[id];
+    const screenX = p.x - camX;
+    const screenY = p.y - camY;
+
+    // Player's tank is lime, others red
+    ctx.fillStyle = (id === playerId) ? 'lime' : 'red';
+    ctx.fillRect(screenX - 15, screenY - 15, 30, 30);
+
+    // Show player ID text
+    ctx.fillStyle = 'white';
+    ctx.font = '12px Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText(id, screenX, screenY - 20);
+  }
+}
+
+/* ====== START GAME ====== */
+gameLoop();
+</script>
+</body>
+</html>
